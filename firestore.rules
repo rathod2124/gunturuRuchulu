@@ -1,0 +1,27 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function staff() {
+      return signedIn() && request.auth.token.role in ['owner', 'admin', 'kitchen', 'delivery'];
+    }
+    match /customers/{uid} {
+      allow read, create, update: if signedIn() && request.auth.uid == uid;
+      allow delete: if staff() && request.auth.token.role in ['owner', 'admin'];
+    }
+    match /orders/{orderId} {
+      allow create: if false;
+      allow read: if signedIn() && (resource.data.customerId == request.auth.uid || staff());
+      allow update: if staff();
+      allow delete: if staff() && request.auth.token.role in ['owner', 'admin'];
+    }
+    match /menu/{dishId} {
+      allow read: if true;
+      allow write: if staff() && request.auth.token.role in ['owner', 'admin'];
+    }
+    match /inventory/{ingredientId} {
+      allow read, write: if staff() && request.auth.token.role in ['owner', 'admin', 'kitchen'];
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}
