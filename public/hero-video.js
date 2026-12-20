@@ -1,4 +1,4 @@
-﻿(() => {
+(() => {
   const root = document.getElementById('root');
   if (!root || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const attach = () => {
@@ -15,7 +15,7 @@
     video.poster = photo.currentSrc || photo.src;
     video.setAttribute('aria-hidden', 'true');
     const source = document.createElement('source');
-    source.src = '/gunturu-hero-showreel.mp4';
+    source.src = new URL('gunturu-hero-showreel.mp4', document.baseURI).toString();
     source.type = 'video/mp4';
     video.appendChild(source);
     video.addEventListener('canplay', () => video.classList.add('hero-video-ready'), { once: true });
