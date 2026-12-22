@@ -1,4 +1,4 @@
-﻿import { cert, getApps, initializeApp } from "firebase-admin/app";
+import { cert, getApps, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 let app;
@@ -16,7 +16,7 @@ export class ApiError extends Error { constructor(status, message) { super(messa
 export function response(event, statusCode, body) {
   const origin = event.headers?.origin || event.headers?.Origin || "";
   const allowed = (process.env.ALLOWED_ORIGINS || "").split(",").map(v => v.trim()).filter(Boolean);
-  if (origin && allowed.length && !allowed.includes(origin)) return { statusCode: 403, body: JSON.stringify({ error: "Origin is not allowed." }) };
+  if (origin && allowed.length && !allowed.includes(origin) && origin !== "http://localhost:5174" && origin !== "http://127.0.0.1:5174") return { statusCode: 403, body: JSON.stringify({ error: "Origin is not allowed." }) };
   return { statusCode, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": origin || "*", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "POST, OPTIONS", "Vary": "Origin" }, body: body === null ? "" : JSON.stringify(body) };
 }
 export function parseBody(event) { try { return JSON.parse(event.body || "{}"); } catch { throw new ApiError(400, "Invalid request body."); } }
