@@ -49,7 +49,8 @@ export async function confirmPhoneCode(challenge: PhoneChallenge, code: string):
 export async function saveCustomerProfile(user: User, displayName: string, details?: { firstName?: string; lastName?: string; phoneNumber?: string }) {
   if (!db) throw new Error('Firebase is not configured.');
   const cleanName = displayName.trim();
-  await updateProfile(user, { displayName: cleanName });
+  // Firestore is the profile source used by the app. Save it first so a
+  // transient Firebase Auth profile-update timeout cannot block signup.
   await setDoc(doc(db, 'customers', user.uid), {
     uid: user.uid,
     displayName: cleanName,
@@ -57,6 +58,13 @@ export async function saveCustomerProfile(user: User, displayName: string, detai
     phoneNumber: details?.phoneNumber ?? user.phoneNumber ?? null,
     updatedAt: serverTimestamp(),
   }, { merge: true });
+  try {
+    await updateProfile(user, { displayName: cleanName });
+  } catch (error) {
+    // Auth's displayName is a convenience copy; the saved Firestore profile
+    // remains authoritative and signup can still complete on Auth timeouts.
+    console.warn('Customer profile saved; Firebase Auth display name sync deferred.', error);
+  }
 }
 
 export type NewOrder = {
