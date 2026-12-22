@@ -1,25 +1,49 @@
-# Gunturu Ruchulu
+﻿# Gunturu Ruchulu
 
-React storefront and kitchen dashboard with Firebase phone authentication, customer profile writes, Firebase Storage upload helpers, and callable Firestore order creation.
+The customer storefront and kitchen admin are separate Vite/React applications. Both use the same Firebase project; the customer website has no admin login or dashboard link.
 
-## Run locally
+```text
+food/
+â”œâ”€â”€ index.html, signin.html, public/    Customer storefront and sign-in
+â”œâ”€â”€ admin-app/                          Independent kitchen admin project
+â”œâ”€â”€ functions/src/index.ts              Shared trusted order backend
+â”œâ”€â”€ firestore.rules                     Shared database access rules
+â””â”€â”€ firebase.json                       Shared Firebase project config
+```
 
-1. Copy `.env.example` to `.env.local` and add the Firebase web app values.
-2. Enable **Phone** in Firebase Authentication and create a Firestore database and Storage bucket.
-3. Run `npm install` then `npm run dev`.
+## Customer app
 
-Phone sign-in needs an authorized domain in Firebase Authentication. For local testing, add `localhost` and use Firebase phone test numbers to avoid real SMS charges.
+```powershell
+npm install
+npm run dev
+npm run build
+```
 
-## Firebase deployment
+The customer app uses the root `.env.local` Firebase web configuration. Phone authentication requires the deployed site's domain to be authorized in Firebase Authentication.
 
-The Firebase CLI project alias points to `foodweb-application`. From this folder, run `firebase deploy --only firestore:rules,firestore:indexes,storage,functions` after signing in to the Firebase CLI. The starter Firestore and Storage rules are in `firestore.rules` and `storage.rules`.
+## Separate admin app
 
-Kitchen roles are read from Firebase custom claims (`owner`, `admin`, `kitchen`, `delivery`). Assign these only from a trusted Admin SDK environment. The dashboard link checks claims before opening the kitchen app.
+```powershell
+Copy-Item admin-app/.env.example admin-app/.env.local
+# Fill in the same Firebase web configuration values used by the customer app.
+npm install --prefix admin-app
+npm --prefix admin-app run dev
+npm --prefix admin-app run build
+```
 
-## Order handling
+The admin app has its own HTML entry, Vite config, package manifest, environment configuration, build output and email/password login. For Netlify, set the base directory to `admin-app`, build command to `npm run build`, and publish directory to `dist`. For Vercel, set the project root to `admin-app`, build command to `npm run build`, and output directory to `dist`. Build output is `admin-app/dist`. No hosting site or domain was created or deployed. Add the chosen admin hostname to Firebase Authentication's authorized domains before using it.
 
-Order creation runs through the `createOrder` callable function. It validates the signed-in phone, address, item IDs and quantities, calculates the total from a server-side sample catalogue, and uses an idempotency key. Firestore rules reject direct client order creation. Update the sample catalogue in `functions/src/index.ts` together with the storefront menu before using real menu data.
+Create staff email/password users in Firebase Console â†’ Authentication â†’ Users. Admin users must also have a trusted Firebase custom claim with the role `owner`, `admin`, `kitchen` or `delivery`. From a trusted environment with Firebase Admin Application Default Credentials configured, run:
 
-Only cash on delivery is enabled in this starter. Card and UPI are rejected by the callable until a Razorpay order and payment verification flow is implemented with server-held credentials. Recipe-based stock deductions are not enabled yet; this avoids client-side stock changes.
+```powershell
+node functions/set-staff-role.mjs <firebase-auth-uid> <owner|admin|kitchen|delivery>
+```
 
-The Firebase web configuration in `.env.local` is public client configuration. The file is ignored by Git. Do not put service account credentials or Razorpay secrets in any `VITE_` variable.
+The staff member must sign out and in again to refresh the token. Never assign roles from frontend code or commit service-account credentials.
+
+## Shared order backend
+
+Customer order creation and admin status changes use the Netlify Functions in netlify/functions/. The API verifies Firebase ID tokens, checks owner/staff custom claims for admin updates, validates catalog prices, computes totals, uses an idempotency key and transaction, and stores orders in orders/{uid}_{idempotencyKey}. Customer order reads and staff order reads continue through Firestore listeners and Firestore security rules. Cash on delivery is the only enabled payment method.
+
+The Netlify setup, environment variables, two-site deployment flow and local development notes are in NETLIFY-DEPLOY.md. Netlify Functions replace the customer/admin callable-function requests; they do not require deploying the Firebase Cloud Functions under functions/. Recipe-based stock deduction and online payments are not implemented.
+Firebase web configuration is client configuration and is stored in ignored `.env.local` files. Never put private service-account keys or payment secrets in `VITE_` variables.

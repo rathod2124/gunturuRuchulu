@@ -1,11 +1,10 @@
-import { getApp, getApps, initializeApp } from 'firebase/app';
+﻿import { getApp, getApps, initializeApp } from 'firebase/app';
 import { getAnalytics, isSupported } from 'firebase/analytics';
 import { getAuth, RecaptchaVerifier, signInWithPhoneNumber, updateProfile } from 'firebase/auth';
 import type { ConfirmationResult, User } from 'firebase/auth';
 import { doc, getFirestore, serverTimestamp, collection, query, where, orderBy, onSnapshot, setDoc } from 'firebase/firestore';
 import type { Unsubscribe } from 'firebase/firestore';
 import { getStorage, ref, uploadBytes, getDownloadURL } from 'firebase/storage';
-import { getFunctions, httpsCallable } from 'firebase/functions';
 
 const config = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -22,8 +21,7 @@ export const firebaseApp = configured ? (getApps().length ? getApp() : initializ
 export const auth = firebaseApp ? getAuth(firebaseApp) : null;
 export const db = firebaseApp ? getFirestore(firebaseApp) : null;
 export const storage = firebaseApp ? getStorage(firebaseApp) : null;
-export const functions = firebaseApp ? getFunctions(firebaseApp, 'us-central1') : null;
-export const firebaseReady = Boolean(firebaseApp && auth && db && storage);
+export const firebaseReady = Boolean(firebaseApp && auth && db);
 
 if (firebaseApp && typeof window !== 'undefined') {
   void isSupported().then((supported) => { if (supported) getAnalytics(firebaseApp); }).catch(() => undefined);
@@ -66,14 +64,23 @@ export type NewOrder = {
   customerName: string;
   phone: string;
   address: string;
+  landmark?: string;
+  instructions?: string;
   paymentMethod: 'UPI' | 'Card' | 'Cash on delivery';
   items: { dishId: number; name: string; variant?: string; quantity: number; unitPrice: number; spice: string }[];
 };
 
-export async function createOrder(order: NewOrder): Promise<{ orderId: string; total: number }> {
-  if (!functions) throw new Error('Firebase is not configured.');
-  const create = httpsCallable<NewOrder, { orderId: string; total: number }>(functions, 'createOrder');
-  const { data } = await create(order);
+export async function createOrder(order: NewOrder): Promise<{ orderId: string; subtotal: number; deliveryFee: number; total: number }> {
+  const user = auth?.currentUser;
+  if (!user) throw new Error('Sign in before placing an order.');
+  const token = await user.getIdToken();
+  const response = await fetch('/api/create-order', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+    body: JSON.stringify(order),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || 'Could not place your order.');
   return data;
 }
 

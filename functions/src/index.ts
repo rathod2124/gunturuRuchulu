@@ -17,9 +17,20 @@ const catalog: Record<number, { name: string; price: number; variants?: Record<s
   14: { name: 'Uttapam', price: 80 },
 };
 
+const orderStatuses = ['New Order', 'Accepted', 'Preparing', 'Ready', 'Packed', 'Out for Delivery', 'Delivered', 'Rejected', 'Cancelled'] as const;
+const transitions: Record<string, string[]> = {
+  'New Order': ['Accepted', 'Rejected', 'Cancelled'],
+  Accepted: ['Preparing', 'Cancelled'],
+  Preparing: ['Ready', 'Cancelled'],
+  Ready: ['Out for Delivery', 'Cancelled'],
+  Packed: ['Out for Delivery', 'Cancelled'],
+  'Out for Delivery': ['Delivered', 'Cancelled'],
+};
+const staffRoles = ['owner', 'admin', 'kitchen', 'delivery'];
+
 export const createOrder = onCall({ enforceAppCheck: false, maxInstances: 20 }, async (request) => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in before placing an order.');
-  const data = request.data as { idempotencyKey?: unknown; customerName?: unknown; phone?: unknown; address?: unknown; paymentMethod?: unknown; items?: unknown };
+  const data = request.data as { idempotencyKey?: unknown; customerName?: unknown; phone?: unknown; address?: unknown; landmark?: unknown; paymentMethod?: unknown; instructions?: unknown; items?: unknown };
   const claimPhone = request.auth.token.phone_number;
   const enteredPhone = typeof data.phone === 'string' ? data.phone.replace(/\D/g, '').replace(/^91/, '') : '';
   const phone = /^[6-9]\d{9}$/.test(enteredPhone) ? '+91' + enteredPhone : typeof claimPhone === 'string' ? claimPhone : '';
@@ -27,6 +38,8 @@ export const createOrder = onCall({ enforceAppCheck: false, maxInstances: 20 }, 
   if (typeof data.idempotencyKey !== 'string' || !/^[a-zA-Z0-9-]{12,80}$/.test(data.idempotencyKey)) throw new HttpsError('invalid-argument', 'Invalid order request.');
   if (typeof data.customerName !== 'string' || data.customerName.trim().length < 2 || data.customerName.length > 100) throw new HttpsError('invalid-argument', 'Add a valid name.');
   if (typeof data.address !== 'string' || data.address.trim().length < 12 || data.address.length > 500) throw new HttpsError('invalid-argument', 'Add a complete delivery address.');
+  if (data.landmark !== undefined && (typeof data.landmark !== 'string' || data.landmark.trim().length > 160)) throw new HttpsError('invalid-argument', 'Delivery landmark must be 160 characters or fewer.');
+  if (data.instructions !== undefined && (typeof data.instructions !== 'string' || data.instructions.trim().length > 500)) throw new HttpsError('invalid-argument', 'Cooking instructions must be 500 characters or fewer.');
   const customerName = data.customerName.trim();
   const address = data.address.trim();
   if (data.paymentMethod !== 'Cash on delivery') throw new HttpsError('failed-precondition', 'Online payments are not enabled yet. Choose cash on delivery.');
@@ -56,15 +69,50 @@ export const createOrder = onCall({ enforceAppCheck: false, maxInstances: 20 }, 
       customerName,
       phone,
       address,
+      landmark: typeof data.landmark === 'string' ? data.landmark.trim() : '',
       paymentMethod: 'Cash on delivery',
+      paymentStatus: 'Pending',
+      instructions: typeof data.instructions === 'string' ? data.instructions.trim() : '',
       items,
       subtotal,
       deliveryFee,
       total,
       status: 'New Order',
+      // Timestamp values inside arrays must be concrete values, not transform sentinels.
+      statusHistory: [{ status: 'New Order', at: new Date(), actorId: request.auth!.uid }],
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     });
   });
   return { orderId, subtotal, deliveryFee, total };
+});
+
+export const updateOrderStatus = onCall({ enforceAppCheck: false, maxInstances: 20 }, async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in to manage orders.');
+  const role = String(request.auth.token.role ?? '').toLowerCase();
+  if (!staffRoles.includes(role)) throw new HttpsError('permission-denied', 'Kitchen staff access is required.');
+  const data = request.data as { orderId?: unknown; status?: unknown; reason?: unknown };
+  if (typeof data.orderId !== 'string' || data.orderId.length > 180) throw new HttpsError('invalid-argument', 'Invalid order ID.');
+  if (typeof data.status !== 'string' || !orderStatuses.includes(data.status as typeof orderStatuses[number])) throw new HttpsError('invalid-argument', 'Invalid order status.');
+  const status = data.status;
+  const currentRoleAllowed = role === 'owner' || role === 'admin'
+    || (role === 'kitchen' && ['Accepted', 'Preparing', 'Ready', 'Packed', 'Rejected'].includes(status))
+    || (role === 'delivery' && ['Out for Delivery', 'Delivered'].includes(status));
+  if (!currentRoleAllowed) throw new HttpsError('permission-denied', 'Your staff role cannot make this order update.');
+  const reason = typeof data.reason === 'string' ? data.reason.trim() : '';
+  if (['Rejected', 'Cancelled'].includes(status) && (reason.length < 3 || reason.length > 300)) throw new HttpsError('invalid-argument', 'Add a reason (3–300 characters).');
+  const orderRef = db.collection('orders').doc(data.orderId);
+  await db.runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(orderRef);
+    if (!snapshot.exists) throw new HttpsError('not-found', 'Order not found.');
+    const current = String(snapshot.get('status') ?? '');
+    if (!transitions[current]?.includes(status)) throw new HttpsError('failed-precondition', `Order cannot move from ${current} to ${status}.`);
+    const history = Array.isArray(snapshot.get('statusHistory')) ? snapshot.get('statusHistory') : [];
+    transaction.update(orderRef, {
+      status,
+      updatedAt: FieldValue.serverTimestamp(),
+      statusHistory: [...history, { status, at: new Date(), actorId: request.auth!.uid, ...(reason ? { reason } : {}) }],
+    });
+  });
+  return { orderId: data.orderId, status };
 });

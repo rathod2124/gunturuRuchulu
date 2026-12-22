@@ -21,3 +21,4 @@
 
 
 .site-header nav a{font-weight:700;color:#171410}
+.admin-orders-link{display:inline-flex;align-items:center;min-height:30px;padding:0 12px;border:1px solid #735628;color:#e7a52c;text-decoration:none;font-size:12px;font-weight:700}.admin-orders-link:hover{background:#2b2219}

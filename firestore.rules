@@ -12,7 +12,9 @@ service cloud.firestore {
     match /orders/{orderId} {
       allow create: if false;
       allow read: if signedIn() && (resource.data.customerId == request.auth.uid || staff());
-      allow update: if staff();
+      // Order mutations go through the updateOrderStatus callable so transitions,
+      // cancellation reasons, and history entries are written atomically.
+      allow update: if false;
       allow delete: if staff() && request.auth.token.role in ['owner', 'admin'];
     }
     match /menu/{dishId} {
