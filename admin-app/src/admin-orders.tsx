@@ -21,6 +21,10 @@ function AdminOrders() {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All statuses');
   const [dateFilter, setDateFilter] = useState('Today');
+  const [summaryDate, setSummaryDate] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  });
   const [selected, setSelected] = useState<CloudOrder | null>(null);
   const [reasonFor, setReasonFor] = useState('');
   const [reason, setReason] = useState('');
@@ -78,6 +82,15 @@ function AdminOrders() {
   const todayOrders = orders.filter(order => when(order.createdAt)?.toDateString() === new Date().toDateString());
   const stat = (status: string) => todayOrders.filter(order => order.status === status).length;
   const revenue = todayOrders.filter(order => !['Rejected', 'Cancelled'].includes(String(order.status))).reduce((sum, order) => sum + Number(order.total || 0), 0);
+  const summaryOrders = orders.filter(order => {
+    const date = when(order.createdAt);
+    return date && `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}` === summaryDate;
+  });
+  const summaryActive = summaryOrders.filter(order => !['Rejected', 'Cancelled'].includes(String(order.status)));
+  const summaryOrderValue = summaryActive.reduce((sum, order) => sum + Number(order.total || 0), 0);
+  const summaryDelivered = summaryOrders.filter(order => order.status === 'Delivered').reduce((sum, order) => sum + Number(order.total || 0), 0);
+  const summaryAverage = summaryActive.length ? summaryOrderValue / summaryActive.length : 0;
+  const summaryStatus = (status: string) => summaryOrders.filter(order => order.status === status).length;
   const canMove = (status: string) => role === 'owner' || role === 'admin' || (role === 'kitchen' && ['Accepted', 'Preparing', 'Ready', 'Packed'].includes(status)) || (role === 'delivery' && ['Out for Delivery', 'Delivered'].includes(status));
 
   async function changeStatus(order: CloudOrder, status: string, why = '') {
@@ -96,10 +109,22 @@ function AdminOrders() {
   if (!['owner', 'admin', 'kitchen', 'delivery'].includes(role)) return <main className="ao-screen"><div className="ao-card"><CircleAlert/><h1>Kitchen access unavailable</h1><p>This account does not have a staff role assigned by a project administrator.</p><button className="ao-back" onClick={() => auth && signOut(auth)}>Sign out</button></div></main>;
 
   return <main className="ao-shell">
-    <header className="ao-header"><span className="ao-backlink"><ChefHat size={17}/> Kitchen console</span><div><span className="ao-kicker">GUNTURU RUCHULU</span><h1>Live orders</h1></div><div className="ao-live"><i/> Live updates <span className="ao-badge">{pendingCount} pending</span><Bell size={17}/><button className="ao-signout" onClick={() => auth && signOut(auth)}>Sign out</button></div></header>
+    <header className="ao-header"><span className="ao-backlink"><ChefHat size={17}/> Kitchen console</span><div className="ao-heading-brand"><img src="/gunturu-ruchulu-emblem.png" alt=""/><div><span className="ao-kicker">GUNTURU RUCHULU</span><h1>Live orders</h1></div></div><div className="ao-live"><i/> Live updates <span className="ao-badge">{pendingCount} pending</span><Bell size={17}/><button className="ao-signout" onClick={() => auth && signOut(auth)}>Sign out</button></div></header>
     {error && <div className="ao-error" role="alert"><CircleAlert size={18}/>{error}<button onClick={() => setError('')} aria-label="Dismiss"><X size={16}/></button></div>}
     <section className="ao-stats">
       {[['Today’s orders', todayOrders.length, ''], ['New orders', stat('New Order'), 'new'], ['Accepted', stat('Accepted'), ''], ['Preparing', stat('Preparing'), ''], ['Out for delivery', stat('Out for Delivery'), ''], ['Delivered', stat('Delivered'), ''], ['Cancelled', stat('Cancelled'), ''], ['Today’s revenue', money(revenue), 'revenue']].map(([label, value, kind]) => <article key={String(label)} className={`ao-stat ${kind}`}><small>{label}</small><b>{value}</b></article>)}
+    </section>
+    <section className="ao-daily-summary" aria-label="Daily sales and order summary">
+      <div className="ao-summary-heading"><div><span className="ao-kicker">SALES SNAPSHOT</span><h2>Daily sales &amp; orders</h2><p>Choose a date to review order totals and progress.</p></div><label className="ao-summary-date">Summary date<input type="date" value={summaryDate} onChange={event => setSummaryDate(event.target.value)}/></label></div>
+      <div className="ao-summary-metrics">
+        <article><small>Orders placed</small><b>{summaryOrders.length}</b></article>
+        <article><small>Order value <i>excluding cancelled / rejected</i></small><b>{money(summaryOrderValue)}</b></article>
+        <article><small>Delivered value</small><b>{money(summaryDelivered)}</b></article>
+        <article><small>Average order value</small><b>{money(summaryAverage)}</b></article>
+      </div>
+      <div className="ao-summary-status" aria-label="Order statuses for selected date">
+        {['New Order', 'Accepted', 'Preparing', 'Ready', 'Packed', 'Out for Delivery', 'Delivered', 'Cancelled', 'Rejected'].map(status => <span key={status}><small>{status}</small><b>{summaryStatus(status)}</b></span>)}
+      </div>
     </section>
     <section className="ao-panel">
       <div className="ao-toolbar"><div><h2>Customer orders</h2><p>Latest orders appear automatically as customers check out.</p></div><div className="ao-filters"><label className="ao-search"><Search size={17}/><input aria-label="Search orders" placeholder="Order, customer or mobile" value={search} onChange={event => setSearch(event.target.value)}/></label><select aria-label="Filter by date" value={dateFilter} onChange={event => setDateFilter(event.target.value)}><option>Today</option><option>Last 7 days</option><option>All dates</option></select><select aria-label="Filter by status" value={statusFilter} onChange={event => setStatusFilter(event.target.value)}><option>All statuses</option>{statuses.map(status => <option key={status}>{status}</option>)}</select></div></div>
