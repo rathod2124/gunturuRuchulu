@@ -3,6 +3,9 @@ const catalog = {
   1:{name:"Gongura Mamsam",price:329},2:{name:"Hyderabadi Dum Biryani",price:289},3:{name:"Natu Kodi Vepudu",price:349},4:{name:"Andhra Bhojanam",price:239},5:{name:"Royyala Iguru",price:369},6:{name:"Gutthi Vankaya",price:219},
   7:{name:"Dosa",price:70,variants:{"Ghee Karam Dosa":100,"Onion Dosa":90,"Plain Dosa":70,"Masala Dosa":100}},8:{name:"Avakaya Pickle",price:149},9:{name:"Pesarattu & Upma",price:169},10:{name:"Kodi Kura",price:279},11:{name:"Filter Coffee",price:65},12:{name:"Idli",price:80},13:{name:"Urid Vada",price:80},14:{name:"Uttapam",price:80}
 };
+// Approximate nearby Varanasi PIN areas around Hyderabad Gate (221005).
+// Postal boundaries are not exact 15 km delivery-radius circles.
+const deliveryPinCodes = new Set(["221001", "221002", "221003", "221004", "221005", "221007", "221008", "221010", "221011", "221103", "221108"]);
 export async function handler(event) {
   if (event.httpMethod === "OPTIONS") return response(event,204,null);
   if (event.httpMethod !== "POST") return response(event,405,{error:"Use POST for order requests."});
@@ -14,6 +17,8 @@ export async function handler(event) {
     if(typeof data.idempotencyKey!=="string"||!/^[a-zA-Z0-9-]{12,80}$/.test(data.idempotencyKey))throw new ApiError(400,"Invalid order request.");
     if(typeof data.customerName!=="string"||data.customerName.trim().length<2||data.customerName.length>100)throw new ApiError(400,"Add a valid name.");
     if(typeof data.address!=="string"||data.address.trim().length<12||data.address.length>500)throw new ApiError(400,"Add a complete delivery address.");
+    const pinMatch=data.address.match(/\b\d{6}\b/);
+    if(!pinMatch||!deliveryPinCodes.has(pinMatch[0]))throw new ApiError(400,"We deliver only in local Varanasi, within about 15 km of Hyderabad Gate. Add a valid local 6-digit PIN code to your delivery address.");
     if(data.landmark!==undefined&&(typeof data.landmark!=="string"||data.landmark.trim().length>160))throw new ApiError(400,"Delivery landmark must be 160 characters or fewer.");
     if(data.instructions!==undefined&&(typeof data.instructions!=="string"||data.instructions.trim().length>500))throw new ApiError(400,"Cooking instructions must be 500 characters or fewer.");
     if(data.paymentMethod!=="Cash on delivery")throw new ApiError(400,"Online payments are not enabled yet. Choose cash on delivery.");
